@@ -408,7 +408,7 @@
   function startSneeuw(donker, factor) {
     const canvas = document.createElement("canvas");
     canvas.className = "effect";
-    laag.append(canvas);
+    laag.prepend(canvas); // achter de randversiering, ook bij hervatten
     const ctx = canvas.getContext("2d");
     const stip = zacht(donker ? "#ffffff" : "#6482aa");
     const kristallen = [0, 1, 2].map((s) => kristal(donker ? "#f0f9ff" : "#608cbe", s));
@@ -576,7 +576,7 @@
   function startVuurwerk(donker, factor) {
     const canvas = document.createElement("canvas");
     canvas.className = "effect";
-    laag.append(canvas);
+    laag.prepend(canvas); // achter de randversiering, ook bij hervatten
     const ctx = canvas.getContext("2d");
     const palet = donker
       ? ["#ffd54a", "#ff6b8a", "#5ac8fa", "#b388ff", "#5ee6a8", "#ff9f43", "#fff3c4"]
@@ -751,7 +751,7 @@
   function startDeeltjes(factor, o) {
     const canvas = document.createElement("canvas");
     canvas.className = "effect";
-    laag.append(canvas);
+    laag.prepend(canvas); // achter de randversiering, ook bij hervatten
     const ctx = canvas.getContext("2d");
     let w, h, lijst, frame;
     let vorige = 0;
@@ -1271,8 +1271,44 @@
     if (stopEffect) stopEffect();
     stijl?.remove();
     laag?.remove();
-    stopEffect = stijl = laag = rand = undefined;
+    stopEffect = stijl = laag = rand = actief = undefined;
   }
+
+  // ---- Rust bij stilstand ----
+  // Een wandtablet toont het dashboard de hele dag. Zonder aanraking of muis staat de beweging
+  // na een tijdje stil; de versiering blijft staan. Bij de eerste beweging gaat alles weer door.
+
+  let rustNa = 5 * 60 * 1000; // uit de instelling rust_na (minuten); 0 = nooit
+  let actief; // { thema, o } van wat er nu op het scherm staat
+  let inRust = false;
+  let laatsteActie = Date.now();
+
+  function startBeweging() {
+    if (!actief?.o.effect || !laag) return;
+    laag.classList.add("beweegt");
+    if (!stopEffect) stopEffect = actief.thema.effect(actief.o.donker, DRUKTE[actief.o.hoeveelheid] || 1);
+  }
+
+  function stopBeweging() {
+    if (stopEffect) stopEffect();
+    stopEffect = undefined;
+    laag?.classList.remove("beweegt");
+  }
+
+  function actie() {
+    laatsteActie = Date.now();
+    if (!inRust) return;
+    inRust = false;
+    startBeweging();
+  }
+  for (const soort of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
+    addEventListener(soort, actie, { capture: true, passive: true });
+  }
+  setInterval(() => {
+    if (inRust || !rustNa || Date.now() - laatsteActie < rustNa) return;
+    inRust = true;
+    stopBeweging();
+  }, 5000);
 
   function pasToe(thema, o) {
     ruimOp();
@@ -1321,9 +1357,9 @@
     laag = document.createElement("div");
     laag.id = "seizoensthemas";
     laag.setAttribute("aria-hidden", "true");
-    if (o.effect) laag.className = "beweegt";
     document.body.append(laag);
-    if (o.effect) stopEffect = thema.effect(o.donker, DRUKTE[o.hoeveelheid] || 1);
+    actief = { thema, o };
+    if (!inRust) startBeweging();
     if (o.rand) {
       rand = { boven: document.createElement("div"), onder: document.createElement("div"), maat: "", ruimte: o.ruimte, teken: (breedte) => thema.rand(breedte, o) };
       rand.boven.className = "rand boven";
@@ -1342,6 +1378,9 @@
     const s = leesSensor(hass);
     const naam = s && apparaat !== "uit" && THEMAS[s.state] ? s.state : "";
     const a = s?.attributes || {};
+    const minuten = Number(a.rust_na);
+    rustNa = Number.isFinite(minuten) && minuten >= 0 ? minuten * 60 * 1000 : 5 * 60 * 1000;
+    if (!rustNa && inRust) actie(); // instelling op nooit gezet terwijl het scherm stilstond
     const o = {
       donker: hass.themes?.darkMode !== false,
       effect: !!a.effect && apparaat !== "rustig" && !minderBeweging.matches,
